@@ -1,77 +1,125 @@
 import * as THREE from 'three';
-import { state, recalculate, MIN_VOLTAGE, MAX_VOLTAGE, VOLTAGE_STEP } from './simulation.js';
+import {
+  state, recalculate,
+  MIN_VOLTAGE, MAX_VOLTAGE, VOLTAGE_STEP,
+  MIN_RESISTANCE, MAX_RESISTANCE, RESISTANCE_STEP,
+} from './simulation.js';
 
 export function setupInteraction({ renderer, scene, camera, circuit }) {
-  const { switchLever, voltageKnob, buttonPlus, buttonMinus } = circuit;
-  const interactiveObjects = [switchLever, voltageKnob, buttonPlus, buttonMinus];
+  const interactives = circuit.interactives;
 
   // ---- Төлөв өөрчлөх ----
   function refresh() {
     recalculate();
-    circuit.updateControls(state);
-    circuit.updateLamp(state.power, state.switchOn);
-    circuit.updateDisplay(state);
+    circuit.setState(state);
   }
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-  function toggleSwitch() {
-    state.switchOn = !state.switchOn;
+  const actions = {
+    toggle: () => { state.switchOn = !state.switchOn; },
+    'v+': () => { state.voltage = clamp(state.voltage + VOLTAGE_STEP, MIN_VOLTAGE, MAX_VOLTAGE); },
+    'v-': () => { state.voltage = clamp(state.voltage - VOLTAGE_STEP, MIN_VOLTAGE, MAX_VOLTAGE); },
+    'r+': () => { state.resistance = clamp(state.resistance + RESISTANCE_STEP, MIN_RESISTANCE, MAX_RESISTANCE); },
+    'r-': () => { state.resistance = clamp(state.resistance - RESISTANCE_STEP, MIN_RESISTANCE, MAX_RESISTANCE); },
+  };
+
+  function run(name) {
+    actions[name]?.();
     refresh();
   }
-
-  function changeVoltage(direction) {
-    const v = state.voltage + direction * VOLTAGE_STEP;
-    state.voltage = Math.max(MIN_VOLTAGE, Math.min(MAX_VOLTAGE, Math.round(v)));
-    refresh();
-  }
-
-  function activate(obj) {
-    if (obj === switchLever) toggleSwitch();
-    else if (obj === buttonPlus) changeVoltage(1);
-    else if (obj === buttonMinus) changeVoltage(-1);
-    else if (obj === voltageKnob) changeVoltage(1); // knob: нэмэх, бууруулахад "−" товч
+  function activate(mesh) {
+    run(mesh.userData.action);
+    circuit.press(mesh);
   }
 
   refresh();
 
-  // ---- VR controller ----
   const raycaster = new THREE.Raycaster();
   const tempMatrix = new THREE.Matrix4();
 
-  function pickWithController(controller) {
+  // ---- VR controller ----
+  const controllers = [];
+  for (let i = 0; i < 2; i++) {
+    const controller = renderer.xr.getController(i);
+    const ray = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]),
+      new THREE.LineBasicMaterial({ color: 0x00d9ff })
+    );
+    ray.scale.z = 3;
+    controller.add(ray);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.008, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    controller.add(tip);
+    scene.add(controller);
+
+    controller.addEventListener('connected', (e) => { controller.userData.gamepad = e.data.gamepad; });
+    controller.addEventListener('selectstart', () => {
+      const hit = pickFromController(controller);
+      if (!hit) return;
+      activate(hit.object);
+      controller.userData.gamepad?.hapticActuators?.[0]?.pulse?.(0.6, 40);
+    });
+    controllers.push({ controller, ray });
+  }
+
+  function pickFromController(controller) {
     tempMatrix.identity().extractRotation(controller.matrixWorld);
     raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
     raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMatrix);
-    const hits = raycaster.intersectObjects(interactiveObjects, false);
-    return hits.length ? hits[0].object : null;
+    return raycaster.intersectObjects(interactives, false)[0] ?? null;
   }
 
-  for (let i = 0; i < 2; i++) {
-    const controller = renderer.xr.getController(i);
-    controller.add(new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -2)]),
-      new THREE.LineBasicMaterial({ color: 0x00d9ff })
-    ));
-    controller.addEventListener('selectstart', () => activate(pickWithController(controller)));
-    scene.add(controller);
-  }
-
-  // ---- Mouse (drag хийхэд OrbitControls-той зөрчилдөхгүй) ----
+  // ---- Mouse ----
   const canvas = renderer.domElement;
-  const mouse = new THREE.Vector2();
+  const mouse = new THREE.Vector2(2, 2);
   let downX = 0, downY = 0;
 
-  canvas.addEventListener('pointerdown', e => { downX = e.clientX; downY = e.clientY; });
-  canvas.addEventListener('pointerup', e => {
-    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return; // чирсэн бол алгасна
-    const rect = canvas.getBoundingClientRect();
-    mouse.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  function pickFromMouse() {
+    if (Math.abs(mouse.x) > 1) return null;
     raycaster.setFromCamera(mouse, camera);
-    const hits = raycaster.intersectObjects(interactiveObjects, false);
-    if (hits.length) activate(hits[0].object);
+    return raycaster.intersectObjects(interactives, false)[0] ?? null;
+  }
+  function setMouse(e) {
+    const r = canvas.getBoundingClientRect();
+    mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  }
+  canvas.addEventListener('pointermove', setMouse);
+  canvas.addEventListener('pointerleave', () => mouse.set(2, 2));
+  canvas.addEventListener('pointerdown', (e) => { downX = e.clientX; downY = e.clientY; });
+  canvas.addEventListener('pointerup', (e) => {
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return; // чирсэн бол алгасна
+    setMouse(e);
+    const hit = pickFromMouse();
+    if (hit) activate(hit.object);
   });
 
   // ---- HTML товчнууд ----
-  document.getElementById('switchBtn')?.addEventListener('click', toggleSwitch);
-  document.getElementById('increaseBtn')?.addEventListener('click', () => changeVoltage(1));
-  document.getElementById('decreaseBtn')?.addEventListener('click', () => changeVoltage(-1));
+  const bind = (id, name) => document.getElementById(id)?.addEventListener('click', () => run(name));
+  bind('switchBtn', 'toggle');
+  bind('increaseBtn', 'v+');
+  bind('decreaseBtn', 'v-');
+  bind('resIncBtn', 'r+');
+  bind('resDecBtn', 'r-');
+
+  // ---- Дүрслэл: заасан объектыг томруулж, туяаг богиносгоно ----
+  function update() {
+    const hovered = new Set();
+    if (renderer.xr.isPresenting) {
+      for (const { controller, ray } of controllers) {
+        const hit = pickFromController(controller);
+        ray.scale.z = hit ? hit.distance : 3;
+        if (hit) hovered.add(hit.object.userData.hover);
+      }
+    } else {
+      const hit = pickFromMouse();
+      if (hit) hovered.add(hit.object.userData.hover);
+      canvas.style.cursor = hit ? 'pointer' : 'default';
+    }
+    const targets = new Set(interactives.map((m) => m.userData.hover));
+    for (const obj of targets) {
+      const s = hovered.has(obj) ? 1.12 : 1;
+      obj.scale.lerp(new THREE.Vector3(s, s, s), 0.35);
+    }
+  }
+
+  return { update };
 }

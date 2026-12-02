@@ -1,19 +1,25 @@
 <!doctype html>
-<html lang="en">
+<html lang="mn">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="data:," />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>vr_lab</title>
-    <link rel="stylesheet" href="/style.css">
+    <title>VR цахилгааны лаборатори</title>
+    <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-   
- <div id="controls">
-  <button id="switchBtn">ON / OFF</button>
-  <button id="increaseBtn">Voltage +</button>
-  <button id="decreaseBtn">Voltage -</button>
- </div>
-    <script type="module" src="/src/main.js"></script>
+    <div id="controls">
+      <button id="switchBtn">ON / OFF</button>
+      <button id="increaseBtn">Voltage +</button>
+      <button id="decreaseBtn">Voltage −</button>
+      <button id="resIncBtn">Resistance +</button>
+      <button id="resDecBtn">Resistance −</button>
+    </div>
+    <div id="views">
+      <button id="viewDefault">Ердийн</button>
+      <button id="viewTop">Дээрээс</button>
+      <button id="viewClose">Ойроос</button>
+    </div>
+    <script type="module" src="./src/main.js"></script>
   </body>
 </html>

@@ -21,7 +21,21 @@ canvas {
   left: 20px;
   z-index: 10;
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
+}
+
+#views {
+  position: absolute;
+  bottom: 20px;
+  left: 20px;
+  z-index: 10;
+  display: flex;
+  gap: 10px;
+}
+
+#views button {
+  background: #3a4658;
 }
 
 button {
